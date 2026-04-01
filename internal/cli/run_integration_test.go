@@ -1498,7 +1498,7 @@ func TestRunInstallCustomPresetExplicitSkillsFlagPopulatesSelection(t *testing.T
 
 	// Note: the graph defines skills → sdd → engram as a hard dependency chain.
 	// Selecting --component skills auto-resolves sdd (and engram) as dependencies.
-	// The SDD component installs its own 10 SDD+orchestration skills during injection,
+	// The SDD component installs its own 12 SDD+orchestration skills during injection,
 	// regardless of the --skills flag. So sdd-init and other SDD skills ARE installed.
 	sddInitPath := filepath.Join(home, ".claude", "skills", "sdd-init", "SKILL.md")
 	if _, err := os.Stat(sddInitPath); err != nil {
@@ -1506,7 +1506,7 @@ func TestRunInstallCustomPresetExplicitSkillsFlagPopulatesSelection(t *testing.T
 	}
 
 	// The --skills flag controls what the skills COMPONENT adds on top of SDD skills.
-	// Total = 10 SDD skills + 2 explicit skills = 12 SKILL.md files.
+	// Total = 13 SDD skills + 2 explicit skills = 15 SKILL.md files.
 	skillsDir := filepath.Join(home, ".claude", "skills")
 	entries, err := os.ReadDir(skillsDir)
 	if err != nil {
@@ -1523,9 +1523,9 @@ func TestRunInstallCustomPresetExplicitSkillsFlagPopulatesSelection(t *testing.T
 			skillCount++
 		}
 	}
-	// 11 SDD skills (from sdd dep, includes sdd-onboard) + 2 explicit skills (go-testing, branch-pr) = 13
-	if skillCount != 13 {
-		t.Fatalf("expected 13 skill files (11 SDD + 2 explicit), got %d", skillCount)
+	// 13 SDD skills (from sdd dep, includes sdd-discuss, sdd-handoff) + 2 explicit skills (go-testing, branch-pr) = 15
+	if skillCount != 15 {
+		t.Fatalf("expected 15 skill files (13 SDD + 2 explicit), got %d", skillCount)
 	}
 }
 
@@ -1564,7 +1564,7 @@ func TestRunInstallCustomPresetSkillsNoFlagInstallsNothing(t *testing.T) {
 
 	// The graph defines skills → sdd → engram as hard dependencies.
 	// Selecting --component skills auto-resolves sdd (and engram).
-	// The SDD component ALWAYS installs its 10 SDD+orchestration skills during injection.
+	// The SDD component ALWAYS installs its 12 SDD+orchestration skills during injection.
 	// Without --skills flag, selectedSkillIDs() returns nil for custom preset,
 	// so the skills COMPONENT is a no-op — but the sdd DEPENDENCY still runs and
 	// installs its 10 skills.
@@ -1582,10 +1582,10 @@ func TestRunInstallCustomPresetSkillsNoFlagInstallsNothing(t *testing.T) {
 			}
 		}
 	}
-	// Expect exactly 11 SKILL.md files (from SDD dependency: 10 SDD phases + judgment-day).
+	// Expect exactly 13 SKILL.md files (from SDD dependency: 10 SDD phases + sdd-discuss + sdd-handoff + judgment-day).
 	// The skills component itself adds 0 (no --skills flag, SkillsForPreset(custom) = nil).
-	if skillCount != 11 {
-		t.Fatalf("expected 11 SDD skill files installed by the sdd dependency, got %d", skillCount)
+	if skillCount != 13 {
+		t.Fatalf("expected 13 SDD skill files installed by the sdd dependency, got %d", skillCount)
 	}
 }
 
