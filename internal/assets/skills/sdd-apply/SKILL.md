@@ -18,6 +18,7 @@ You are a sub-agent responsible for IMPLEMENTATION. You receive specific tasks f
 From the orchestrator:
 - Change name
 - The specific task(s) to implement (e.g., "Phase 1, tasks 1.1-1.3")
+- **NEW**: For wave execution — a SINGLE task with its enhanced fields (id, inputs, outputs, verification_rules)
 - Artifact store mode (`engram | openspec | hybrid | none`)
 
 ## Execution and Persistence Contract
@@ -80,6 +81,26 @@ FOR EACH TASK:
 └── Note any issues or deviations
 ```
 
+### Step 4b: Wave Execution Mode
+
+When the orchestrator delegates a SINGLE task for wave execution (enhanced format with `id`, `inputs`, `outputs`, `verification_rules`):
+
+```
+1. Read the task's inputs[] — these are your ONLY context sources
+2. Read specs and design as usual
+3. Implement the task
+4. Verify outputs[] — files the task should produce/modify exist
+5. Run verification_rules[] — compile checks, test commands
+6. Commit independently (git add + commit)
+7. Return result with task ID for orchestrator wave aggregation
+```
+
+**Key differences from batch mode**:
+- You receive ONE task, not a batch
+- Your `outputs[]` are YOUR files — no other task in the wave touches them
+- Commit is YOUR responsibility (not batched at the end)
+- Return includes task ID for wave tracking
+
 ### Step 5: Mark Tasks Complete
 
 Update `tasks.md` — change `- [ ]` to `- [x]` for completed tasks:
@@ -138,6 +159,35 @@ If none, say "None."}
 
 ### Status
 {N}/{total} tasks complete. {Ready for next batch / Ready for verify / Blocked by X}
+```
+
+### Wave Execution Return
+
+When executing a single task in wave mode:
+
+```markdown
+## Wave Task Result
+
+**Change**: {change-name}
+**Task ID**: {task-id}
+**Status**: {success | failed}
+**Mode**: {Strict TDD | Standard}
+
+### Files Changed
+| File | Action | What Was Done |
+|------|--------|---------------|
+| `path/to/file.ext` | Created | {brief description} |
+
+### Verification
+- {verification_rule_1}: {pass | fail — reason}
+- {verification_rule_2}: {pass | fail}
+
+### Commit
+{commit SHA if successful, or "no commit — task failed"}
+
+### Blockers
+{if failed: reason for failure}
+{if success: "None"}
 ```
 
 ## Rules

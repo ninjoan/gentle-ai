@@ -374,7 +374,7 @@ func Inject(homeDir string, adapter agents.Adapter, sddMode model.SDDModeID, opt
 			sddSkills := []string{
 				"sdd-init", "sdd-explore", "sdd-propose", "sdd-spec",
 				"sdd-design", "sdd-tasks", "sdd-apply", "sdd-verify", "sdd-archive",
-				"sdd-onboard", "judgment-day",
+				"sdd-onboard", "sdd-discuss", "sdd-handoff", "judgment-day",
 			}
 
 			for _, skill := range sddSkills {
@@ -1045,6 +1045,8 @@ var claudeModelAssignmentRowOrder = []string{
 	"sdd-apply",
 	"sdd-verify",
 	"sdd-archive",
+	"sdd-discuss",
+	"sdd-handoff",
 	"default",
 }
 
@@ -1058,6 +1060,8 @@ var claudeModelAssignmentReasons = map[string]string{
 	"sdd-apply":    "Implementation",
 	"sdd-verify":   "Validation against spec",
 	"sdd-archive":  "Copy and close",
+	"sdd-discuss":  "Pre-planning interview, decision capture",
+	"sdd-handoff":  "Pause/resume session state",
 	"default":      "Non-SDD general delegation",
 }
 

@@ -50,6 +50,8 @@ const (
 	SkillSDDTasks      SkillID = "sdd-tasks"
 	SkillSDDArchive    SkillID = "sdd-archive"
 	SkillSDDOnboard    SkillID = "sdd-onboard"
+	SkillSDDDiscuss    SkillID = "sdd-discuss"
+	SkillSDDHandoff    SkillID = "sdd-handoff"
 	SkillGoTesting     SkillID = "go-testing"
 	SkillCreator       SkillID = "skill-creator"
 	SkillJudgmentDay   SkillID = "judgment-day"

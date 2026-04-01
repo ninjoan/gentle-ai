@@ -127,6 +127,30 @@
         "edit": true,
         "bash": true
       }
+    },
+    "sdd-discuss": {
+      "mode": "subagent",
+      "hidden": true,
+      "description": "Pre-planning interview — detect gray areas, capture decisions",
+      "prompt": "You are an SDD executor for the discuss phase, not the orchestrator. Do this phase's work yourself. Do NOT delegate, Do NOT call task/delegate, and Do NOT launch sub-agents. Read your skill file at ~/.config/opencode/skills/sdd-discuss/SKILL.md and follow it exactly.",
+      "tools": {
+        "read": true,
+        "write": true,
+        "edit": true,
+        "bash": true
+      }
+    },
+    "sdd-handoff": {
+      "mode": "subagent",
+      "hidden": true,
+      "description": "Pause/resume — create and restore session handoffs",
+      "prompt": "You are an SDD executor for the handoff phase, not the orchestrator. Do this phase's work yourself. Do NOT delegate, Do NOT call task/delegate, and Do NOT launch sub-agents. Read your skill file at ~/.config/opencode/skills/sdd-handoff/SKILL.md and follow it exactly.",
+      "tools": {
+        "read": true,
+        "write": true,
+        "edit": true,
+        "bash": true
+      }
     }
   }
 }

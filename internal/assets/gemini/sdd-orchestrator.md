@@ -48,17 +48,20 @@ Skills (appear in autocomplete):
 - `/sdd-verify [change]` → validate implementation against specs; reports CRITICAL / WARNING / SUGGESTION
 - `/sdd-archive [change]` → close a change and persist final state in the active artifact store 
 - `/sdd-onboard` → guided end-to-end walkthrough of SDD using your real codebase
+- `/sdd-discuss [change]` → pre-planning interview; detect gray areas, capture decisions before proposing
+- `/sdd-handoff [change]` → pause work; create structured handoff to engram
+- `/sdd-resume [change]` → resume work from last handoff; validate git SHA, restore context
 
 Meta-commands (type directly — orchestrator handles them, won't appear in autocomplete):
-- `/sdd-new <change>` → start a new change by delegating exploration + proposal to sub-agents
+- `/sdd-new <change>` → start a new change by delegating explore + discuss + propose to sub-agents
 - `/sdd-continue [change]` → run the next dependency-ready phase via sub-agent(s)
-- `/sdd-ff <name>` → fast-forward planning: proposal → specs → design → tasks
+- `/sdd-ff <name>` → fast-forward planning: discuss -> proposal -> specs -> design -> tasks
 
 `/sdd-new`, `/sdd-continue`, and `/sdd-ff` are meta-commands handled by YOU. Do NOT invoke them as skills.
 
 ### SDD Init Guard (MANDATORY)
 
-Before executing ANY SDD command (`/sdd-new`, `/sdd-ff`, `/sdd-continue`, `/sdd-explore`, `/sdd-apply`, `/sdd-verify`, `/sdd-archive`), check if `sdd-init` has been run for this project:
+Before executing ANY SDD command (`/sdd-new`, `/sdd-ff`, `/sdd-continue`, `/sdd-explore`, `/sdd-discuss`, `/sdd-apply`, `/sdd-verify`, `/sdd-archive`, `/sdd-handoff`, `/sdd-resume`), check if `sdd-init` has been run for this project:
 
 1. Search Engram: `mem_search(query: "sdd-init/{project}", project: "{project}")`
 2. If found → init was done, proceed normally
@@ -92,20 +95,54 @@ For this agent (sub-agent delegation): **Automatic** means phases run back-to-ba
 
 ### Dependency Graph
 ```
-proposal -> specs --> tasks -> apply -> verify -> archive
-             ^
-             |
-           design
+discuss -> proposal -> [specs ∥ design] -> tasks -> wave-apply -> verify -> archive
 ```
+
+### Wave Execution
+
+After tasks are generated with enhanced format (dependencies, execution_mode, inputs, outputs), the orchestrator MUST build waves before executing:
+
+1. **Build dependency graph**: Parse `dependencies[]` from each task → DAG
+2. **Assign waves**: Wave 1 = no deps, Wave N = all deps in Wave N-1 or earlier
+3. **Detect conflicts**: If two tasks in same wave declare same output file → reject wave
+4. **Execute**: Delegate tasks within a wave in parallel via `delegate` async. Each task gets fresh context. Independent commits per task.
+5. **Wave barrier**: ALL tasks in wave must complete (success/failure/timeout) before next wave starts
+6. **Aggregate**: After wave completes, collect succeeded/failed counts, blockers, next action
+
+Wave artifact stored to engram: `sdd/{change-name}/waves` (JSON).
+
+**Flags**: `--skip-discuss` (skip interview), `--waves-only` (compute waves, don't execute), `--parallel` (force parallel even for sequential tasks, use with caution)
 
 ### Result Contract
 Each phase returns: `status`, `executive_summary`, `artifacts`, `next_recommended`, `risks`, `skill_resolution`.
+
+<!-- gentle-ai:sdd-model-assignments -->
+## Model Assignments
+
+Read this table at session start (or before first delegation), cache it for the session, and pass the mapped alias in every Agent tool call via the `model` parameter. If a phase is missing, use the `default` row. If you lack access to the assigned model, substitute `sonnet` and continue.
+
+| Phase | Default Model | Reason |
+|-------|---------------|--------|
+| orchestrator | opus | Coordinates, makes decisions |
+| sdd-explore | sonnet | Reads code, structural - not architectural |
+| sdd-propose | opus | Architectural decisions |
+| sdd-spec | sonnet | Structured writing |
+| sdd-design | opus | Architecture decisions |
+| sdd-tasks | sonnet | Mechanical breakdown |
+| sdd-apply | sonnet | Implementation |
+| sdd-verify | sonnet | Validation against spec |
+| sdd-archive | haiku | Copy and close |
+| sdd-discuss | sonnet | Pre-planning interview, decision capture |
+| sdd-handoff | sonnet | Pause/resume session state |
+| default | sonnet | Non-SDD general delegation |
+
+<!-- /gentle-ai:sdd-model-assignments -->
 
 ### Sub-Agent Launch Pattern
 
 ALL sub-agent launch prompts that involve reading, writing, or reviewing code MUST include pre-resolved **compact rules** from the skill registry. Follow the **Skill Resolver Protocol** (see `_shared/skill-resolver.md` in the skills directory).
 
-The orchestrator resolves skills from the registry ONCE (at session start or first delegation), caches the compact rules, and injects matching rules into each sub-agent's prompt.
+The orchestrator resolves skills from the registry ONCE (at session start or first delegation), caches the compact rules, and injects matching rules into each sub-agent's prompt. Also reads the Model Assignments table once per session, caches `phase → alias`, includes that alias in every Agent tool call via `model`.
 
 Orchestrator skill resolution (do once per session):
 1. `mem_search(query: "skill-registry", project: "{project}")` → `mem_get_observation(id)` for full registry content
@@ -146,11 +183,13 @@ Each phase has explicit read/write rules:
 | Phase | Reads | Writes |
 |-------|-------|--------|
 | `sdd-explore` | nothing | `explore` |
-| `sdd-propose` | exploration (optional) | `proposal` |
+| `sdd-discuss` | exploration (optional) | `discuss` |
+| `sdd-propose` | exploration + discuss (optional) | `proposal` |
 | `sdd-spec` | proposal (required) | `spec` |
 | `sdd-design` | proposal (required) | `design` |
 | `sdd-tasks` | spec + design (required) | `tasks` |
-| `sdd-apply` | tasks + spec + design | `apply-progress` |
+| `sdd-apply` (wave) | tasks + spec + design | `apply-progress` |
+| `sdd-handoff` | current session state | `handoff` |
 | `sdd-verify` | spec + tasks | `verify-report` |
 | `sdd-archive` | all artifacts | `archive-report` |
 
@@ -158,17 +197,19 @@ For phases with required dependencies, sub-agent reads directly from the backend
 
 #### Engram Topic Key Format
 
-When launching sub-agents for SDD phases with engram mode, pass these exact topic_keys as artifact references:
-
 | Artifact | Topic Key |
 |----------|-----------|
 | Project context | `sdd-init/{project}` |
 | Exploration | `sdd/{change-name}/explore` |
+| Discuss decisions | `sdd/{change-name}/discuss` |
 | Proposal | `sdd/{change-name}/proposal` |
 | Spec | `sdd/{change-name}/spec` |
 | Design | `sdd/{change-name}/design` |
 | Tasks | `sdd/{change-name}/tasks` |
+| Wave graph | `sdd/{change-name}/waves` |
 | Apply progress | `sdd/{change-name}/apply-progress` |
+| Wave result | `sdd/{change-name}/wave-{N}-result` |
+| Handoff | `sdd/handoff/{session-id}` |
 | Verify report | `sdd/{change-name}/verify-report` |
 | Archive report | `sdd/{change-name}/archive-report` |
 | DAG state | `sdd/{change-name}/state` |
@@ -179,7 +220,7 @@ Sub-agents retrieve full content via two steps:
 
 ### State and Conventions
 
-Convention files under `~/.gemini/skills/_shared/` (global) or `.agent/skills/_shared/` (workspace): `engram-convention.md`, `persistence-contract.md`, `openspec-convention.md`.
+Convention files under the agent's global skills directory (global) or `.agent/skills/_shared/` (workspace): `engram-convention.md`, `persistence-contract.md`, `openspec-convention.md`.
 
 ### Recovery Rule
 

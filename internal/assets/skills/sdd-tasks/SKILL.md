@@ -56,6 +56,10 @@ openspec/changes/{change-name}/
 
 #### Task File Format
 
+The skill produces BOTH a Markdown checklist (for human review) AND a JSON enhanced format (for the orchestrator's wave builder).
+
+##### Markdown Format (for human review)
+
 ```markdown
 # Tasks: {Change Title}
 
@@ -71,18 +75,47 @@ openspec/changes/{change-name}/
 - [ ] 2.2 {Concrete action}
 - [ ] 2.3 {Concrete action}
 - [ ] 2.4 {Concrete action}
-
-## Phase 3: {Phase Name} (e.g., Testing / Verification)
-
-- [ ] 3.1 {Write tests for ...}
-- [ ] 3.2 {Write tests for ...}
-- [ ] 3.3 {Verify integration between ...}
-
-## Phase 4: {Phase Name} (e.g., Cleanup / Documentation)
-
-- [ ] 4.1 {Update docs/comments}
-- [ ] 4.2 {Remove temporary code}
 ```
+
+##### Enhanced JSON Format (for orchestrator)
+
+```json
+{
+  "tasks": [
+    {
+      "id": "task-1",
+      "title": "Create types.go constants",
+      "dependencies": [],
+      "execution_mode": "sequential",
+      "wave": null,
+      "inputs": ["internal/model/types.go"],
+      "outputs": ["internal/model/types.go"],
+      "verification_rules": ["go build ./..."]
+    },
+    {
+      "id": "task-2",
+      "title": "Add catalog entries",
+      "dependencies": ["task-1"],
+      "execution_mode": "parallel",
+      "wave": null,
+      "inputs": ["internal/catalog/skills.go", "internal/model/types.go"],
+      "outputs": ["internal/catalog/skills.go"],
+      "verification_rules": ["go test ./internal/catalog/..."]
+    }
+  ]
+}
+```
+
+**Field rules**:
+- `id`: unique within change, stable string (e.g., "task-1", "add-auth-endpoint")
+- `dependencies[]`: array of task IDs this task depends on. Empty = no deps.
+- `execution_mode`: "parallel" | "sequential" (default: sequential)
+- `wave`: assigned by orchestrator's wave builder (leave null)
+- `inputs[]`: files/context this task needs
+- `outputs[]`: files this task creates/modifies
+- `verification_rules[]`: how to verify completion
+
+**Backward compatibility**: Old format (no new fields) defaults to `dependencies: []`, `execution_mode: "sequential"`, no `wave`.
 
 ### Task Writing Rules
 
@@ -118,7 +151,14 @@ Phase 5: Cleanup (if needed)
   └─ Documentation, remove dead code, polish
 ```
 
-### Step 4: Persist Artifact
+### Step 4: Validate Dependencies
+
+Before persisting, validate the enhanced task format:
+- Check for circular dependencies (A depends on B, B depends on A → REJECT)
+- Ensure all dependency references point to existing task IDs
+- Verify no task depends on a task from a later phase
+
+### Step 5: Persist Artifact
 
 **This step is MANDATORY — do NOT skip it.**
 
@@ -126,6 +166,7 @@ Follow **Section C** from `skills/_shared/sdd-phase-common.md`.
 - artifact: `tasks`
 - topic_key: `sdd/{change-name}/tasks`
 - type: `architecture`
+- Content: Include BOTH the Markdown checklist AND the enhanced JSON in the saved artifact.
 
 ### Step 5: Return Summary
 

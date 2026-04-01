@@ -14,6 +14,8 @@ var sddSkills = []model.SkillID{
 	model.SkillSDDVerify,
 	model.SkillSDDArchive,
 	model.SkillSDDOnboard,
+	model.SkillSDDDiscuss,
+	model.SkillSDDHandoff,
 	model.SkillJudgmentDay,
 }
 
