@@ -1103,6 +1103,10 @@ func (m Model) handleKeyPress(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	if (keyStr == "backspace" || keyStr == "delete") && m.clearCurrentModelPickerAssignment() {
+		return m, nil
+	}
+
 	if m.Screen == ScreenClaudeModelPicker {
 		wasInCustomMode := m.ClaudeModelPicker.InCustomMode
 		previousMode := m.ClaudeModelPicker.Mode
@@ -1311,10 +1315,7 @@ func (m Model) handleKeyPress(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.BackupScroll = m.Cursor
 			}
 		}
-		// Skip separator row in model picker — it is not selectable.
-		if m.Screen == ScreenModelPicker && !m.ModelPicker.ForProfile && m.Cursor == screens.SeparatorRowIdx() && m.Cursor > 0 {
-			m.Cursor--
-		}
+		m.skipModelPickerSeparator(count, -1)
 		return m, nil
 	case "down":
 		// On the preview screen, down arrow scrolls content down.
@@ -1335,12 +1336,7 @@ func (m Model) handleKeyPress(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.BackupScroll = m.Cursor - screens.BackupMaxVisible + 1
 			}
 		}
-		// Skip separator row in model picker — it is not selectable.
-		if m.Screen == ScreenModelPicker && !m.ModelPicker.ForProfile && m.Cursor == screens.SeparatorRowIdx() {
-			if m.Cursor+1 < count {
-				m.Cursor++
-			}
-		}
+		m.skipModelPickerSeparator(count, 1)
 		return m, nil
 	case "k":
 		count := m.optionCount()
@@ -1358,10 +1354,7 @@ func (m Model) handleKeyPress(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.BackupScroll = m.Cursor
 			}
 		}
-		// Skip separator row in model picker — it is not selectable.
-		if m.Screen == ScreenModelPicker && !m.ModelPicker.ForProfile && m.Cursor == screens.SeparatorRowIdx() && m.Cursor > 0 {
-			m.Cursor--
-		}
+		m.skipModelPickerSeparator(count, -1)
 		return m, nil
 	case "j":
 		count := m.optionCount()
@@ -1377,12 +1370,7 @@ func (m Model) handleKeyPress(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.BackupScroll = m.Cursor - screens.BackupMaxVisible + 1
 			}
 		}
-		// Skip separator row in model picker — it is not selectable.
-		if m.Screen == ScreenModelPicker && !m.ModelPicker.ForProfile && m.Cursor == screens.SeparatorRowIdx() {
-			if m.Cursor+1 < count {
-				m.Cursor++
-			}
-		}
+		m.skipModelPickerSeparator(count, 1)
 		return m, nil
 	case "esc":
 		// Don't allow going back while pipeline is running.
@@ -1474,6 +1462,61 @@ func (m Model) handleKeyPress(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	return m, nil
+}
+
+func (m *Model) clearCurrentModelPickerAssignment() bool {
+	if m.Screen == ScreenModelPicker && m.ModelPicker.Mode == screens.ModePhaseList {
+		if len(m.ModelPicker.AvailableIDs) == 0 {
+			return false
+		}
+		if m.Cursor >= len(screens.ModelPickerRows()) {
+			return false
+		}
+		m.ModelPicker.SelectedPhaseIdx = m.Cursor
+		m.Selection.ModelAssignments = screens.ClearModelPickerAssignment(&m.ModelPicker, m.Selection.ModelAssignments)
+		return true
+	}
+
+	if m.Screen == ScreenProfileCreate && m.ProfileCreateStep == 1 && m.ModelPicker.Mode == screens.ModePhaseList {
+		if len(m.ModelPicker.AvailableIDs) == 0 {
+			return false
+		}
+		if m.Cursor >= len(screens.ModelPickerRowsForProfile()) {
+			return false
+		}
+		m.ModelPicker.SelectedPhaseIdx = m.Cursor
+		m.Selection.ModelAssignments = screens.ClearModelPickerAssignment(&m.ModelPicker, m.Selection.ModelAssignments)
+		return true
+	}
+
+	return false
+}
+
+func (m *Model) skipModelPickerSeparator(optionCount int, direction int) {
+	if optionCount <= 0 || !m.isModelPickerPhaseList() {
+		return
+	}
+	separatorIdx := screens.SeparatorRowIdx()
+	if separatorIdx < 0 || m.Cursor != separatorIdx {
+		return
+	}
+	if direction < 0 && m.Cursor > 0 {
+		m.Cursor--
+		return
+	}
+	if direction > 0 && m.Cursor+1 < optionCount {
+		m.Cursor++
+	}
+}
+
+func (m Model) isModelPickerPhaseList() bool {
+	if m.Screen == ScreenModelPicker {
+		return m.ModelPicker.Mode == screens.ModePhaseList && len(m.ModelPicker.AvailableIDs) > 0
+	}
+	return m.Screen == ScreenProfileCreate &&
+		m.ProfileCreateStep == 1 &&
+		m.ModelPicker.Mode == screens.ModePhaseList &&
+		len(m.ModelPicker.AvailableIDs) > 0
 }
 
 func (m Model) confirmSelection() (tea.Model, tea.Cmd) {
@@ -2036,7 +2079,7 @@ func (m Model) confirmSelection() (tea.Model, tea.Cmd) {
 		rows := screens.ModelPickerRows()
 		if m.Cursor < len(rows) {
 			// Skip separator row — it is not actionable.
-			if !m.ModelPicker.ForProfile && m.Cursor == screens.SeparatorRowIdx() {
+			if m.Cursor == screens.SeparatorRowIdx() {
 				return m, nil
 			}
 			// Enter sub-selection: pick provider then model.
@@ -4020,9 +4063,27 @@ func (m Model) confirmProfileCreate() (tea.Model, tea.Cmd) {
 	case 1:
 		// Model assignment picker: orchestrator + all sub-agent phases in one screen.
 		// Reuse the same enter-on-row logic as ScreenModelPicker.
-		// Profile creation uses filtered rows (no JD agents).
+		// Profile creation uses rows for SDD phases and optional JD agents.
+		if len(m.ModelPicker.AvailableIDs) == 0 {
+			if m.Cursor == 0 {
+				m = m.continueProfileModelAssignmentStep()
+				return m, nil
+			}
+			if m.Cursor == 1 {
+				if m.ProfileEditMode {
+					m.setScreen(ScreenProfiles)
+				} else {
+					m.ProfileCreateStep = 0
+					m.Cursor = 0
+				}
+			}
+			return m, nil
+		}
 		rows := screens.ModelPickerRowsForProfile()
 		if m.Cursor < len(rows) {
+			if m.Cursor == screens.SeparatorRowIdx() {
+				return m, nil
+			}
 			// Enter sub-selection: pick provider then model.
 			m.ModelPicker.SelectedPhaseIdx = m.Cursor
 			m.ModelPicker.Mode = screens.ModeProviderSelect
@@ -4032,24 +4093,7 @@ func (m Model) confirmProfileCreate() (tea.Model, tea.Cmd) {
 		}
 		if m.Cursor == len(rows) {
 			// "Continue": extract orchestrator + phase assignments, advance to confirm.
-			assignments := sanitizeKnownModelEfforts(m.Selection.ModelAssignments, m.ModelPicker.SDDModels)
-			if assignments != nil {
-				// Extract orchestrator model.
-				if orch, ok := assignments[screens.SDDOrchestratorPhase]; ok {
-					m.ProfileDraft.OrchestratorModel = orch
-				}
-				// Copy all phase assignments (excluding orchestrator).
-				if m.ProfileDraft.PhaseAssignments == nil {
-					m.ProfileDraft.PhaseAssignments = make(map[string]model.ModelAssignment)
-				}
-				for k, v := range assignments {
-					if k != screens.SDDOrchestratorPhase {
-						m.ProfileDraft.PhaseAssignments[k] = v
-					}
-				}
-			}
-			m.ProfileCreateStep = 2
-			m.Cursor = 0
+			m = m.continueProfileModelAssignmentStep()
 		}
 		if m.Cursor == len(rows)+1 {
 			// "Back": return to step 0 (name) or profiles list.
@@ -4078,6 +4122,32 @@ func (m Model) confirmProfileCreate() (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+}
+
+func (m Model) continueProfileModelAssignmentStep() Model {
+	assignments := sanitizeKnownModelEfforts(m.Selection.ModelAssignments, m.ModelPicker.SDDModels)
+	m.ProfileDraft.OrchestratorModel = model.ModelAssignment{}
+	phaseAssignments := make(map[string]model.ModelAssignment)
+	if assignments != nil {
+		// Extract orchestrator model.
+		if orch, ok := assignments[screens.SDDOrchestratorPhase]; ok {
+			m.ProfileDraft.OrchestratorModel = orch
+		}
+		// Copy all profile-scoped model assignments (excluding orchestrator).
+		for k, v := range assignments {
+			if k != screens.SDDOrchestratorPhase {
+				phaseAssignments[k] = v
+			}
+		}
+	}
+	if len(phaseAssignments) > 0 {
+		m.ProfileDraft.PhaseAssignments = phaseAssignments
+	} else {
+		m.ProfileDraft.PhaseAssignments = nil
+	}
+	m.ProfileCreateStep = 2
+	m.Cursor = 0
+	return m
 }
 
 // detectAgentBuilderEngines scans for supported AI agent binaries on PATH and

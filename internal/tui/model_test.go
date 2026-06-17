@@ -126,6 +126,7 @@ func TestProfileCreateContinueSanitizesStaleEffort(t *testing.T) {
 	m.ProfileDraft = model.Profile{Name: "work"}
 	m.Cursor = len(screens.ModelPickerRowsForProfile())
 	m.ModelPicker = screens.ModelPickerState{
+		AvailableIDs: []string{"anthropic"},
 		SDDModels: map[string][]opencode.Model{
 			"anthropic": {{ID: "claude-sonnet-4", Variants: []string{"low", "medium"}}},
 		},
@@ -154,6 +155,7 @@ func TestProfileEditContinueSanitizesStaleEffort(t *testing.T) {
 	m.ProfileDraft = model.Profile{Name: "work"}
 	m.Cursor = len(screens.ModelPickerRowsForProfile())
 	m.ModelPicker = screens.ModelPickerState{
+		AvailableIDs: []string{"anthropic"},
 		SDDModels: map[string][]opencode.Model{
 			"anthropic": {{ID: "claude-sonnet-4", Variants: []string{"low", "medium"}}},
 		},
@@ -180,7 +182,7 @@ func TestProfileCreateContinuePreservesEffortWhenVariantDataUnknown(t *testing.T
 	m.ProfileCreateStep = 1
 	m.ProfileDraft = model.Profile{Name: "work"}
 	m.Cursor = len(screens.ModelPickerRowsForProfile())
-	m.ModelPicker = screens.ModelPickerState{SDDModels: map[string][]opencode.Model{}}
+	m.ModelPicker = screens.ModelPickerState{AvailableIDs: []string{"anthropic"}, SDDModels: map[string][]opencode.Model{}}
 	m.Selection.ModelAssignments = map[string]model.ModelAssignment{
 		screens.SDDOrchestratorPhase: {ProviderID: "anthropic", ModelID: "claude-sonnet-4", Effort: "high"},
 		"sdd-apply":                  {ProviderID: "anthropic", ModelID: "claude-sonnet-4", Effort: "high"},
@@ -194,6 +196,187 @@ func TestProfileCreateContinuePreservesEffortWhenVariantDataUnknown(t *testing.T
 	}
 	if got := state.ProfileDraft.PhaseAssignments["sdd-apply"].Effort; got != "high" {
 		t.Fatalf("sdd-apply Effort = %q, want high when variant data is unknown", got)
+	}
+}
+
+func TestProfileCreateContinueSavesJDAssignments(t *testing.T) {
+	m := NewModel(system.DetectionResult{}, "dev")
+	m.Screen = ScreenProfileCreate
+	m.ProfileCreateStep = 1
+	m.ProfileDraft = model.Profile{Name: "work"}
+	m.Cursor = len(screens.ModelPickerRowsForProfile())
+	m.ModelPicker = screens.ModelPickerState{ForProfile: true, AvailableIDs: []string{"anthropic"}}
+	m.Selection.ModelAssignments = map[string]model.ModelAssignment{
+		screens.SDDOrchestratorPhase: {ProviderID: "anthropic", ModelID: "claude-sonnet-4"},
+		"sdd-apply":                  {ProviderID: "anthropic", ModelID: "claude-haiku-4"},
+		"jd-judge-a":                 {ProviderID: "openai", ModelID: "gpt-5"},
+	}
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	state := updated.(Model)
+
+	if got := state.ProfileDraft.PhaseAssignments["jd-judge-a"]; got.ProviderID != "openai" || got.ModelID != "gpt-5" {
+		t.Fatalf("jd-judge-a assignment = %+v, want openai/gpt-5", got)
+	}
+	if got := state.ProfileDraft.PhaseAssignments["sdd-apply"]; got.ProviderID != "anthropic" || got.ModelID != "claude-haiku-4" {
+		t.Fatalf("sdd-apply assignment = %+v, want anthropic/claude-haiku-4", got)
+	}
+}
+
+func TestProfileCreateEmptyModelPickerContinueUsesDefaults(t *testing.T) {
+	tests := []struct {
+		name             string
+		editMode         bool
+		draft            model.Profile
+		assignments      map[string]model.ModelAssignment
+		wantAssignments  map[string]model.ModelAssignment
+		wantOrchestrator model.ModelAssignment
+	}{
+		{
+			name:            "create with no assignments",
+			draft:           model.Profile{Name: "work"},
+			wantAssignments: nil,
+		},
+		{
+			name:     "edit preserves current draft assignments",
+			editMode: true,
+			draft: model.Profile{
+				Name: "work",
+				PhaseAssignments: map[string]model.ModelAssignment{
+					"jd-judge-a": {ProviderID: "openai", ModelID: "gpt-5"},
+				},
+				OrchestratorModel: model.ModelAssignment{ProviderID: "anthropic", ModelID: "claude-sonnet-4"},
+			},
+			assignments: map[string]model.ModelAssignment{
+				screens.SDDOrchestratorPhase: {ProviderID: "anthropic", ModelID: "claude-sonnet-4"},
+				"jd-judge-a":                 {ProviderID: "openai", ModelID: "gpt-5"},
+			},
+			wantAssignments: map[string]model.ModelAssignment{
+				"jd-judge-a": {ProviderID: "openai", ModelID: "gpt-5"},
+			},
+			wantOrchestrator: model.ModelAssignment{ProviderID: "anthropic", ModelID: "claude-sonnet-4"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := NewModel(system.DetectionResult{}, "dev")
+			m.Screen = ScreenProfileCreate
+			m.ProfileCreateStep = 1
+			m.ProfileEditMode = tt.editMode
+			m.ProfileDraft = tt.draft
+			m.Cursor = 0 // "Continue with defaults" in the empty-provider state.
+			m.ModelPicker = screens.ModelPickerState{ForProfile: true, Mode: screens.ModePhaseList}
+			m.Selection.ModelAssignments = tt.assignments
+
+			updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+			state := updated.(Model)
+
+			if state.ProfileCreateStep != 2 {
+				t.Fatalf("ProfileCreateStep = %d, want 2 after empty-provider continue", state.ProfileCreateStep)
+			}
+			if state.ModelPicker.Mode != screens.ModePhaseList {
+				t.Fatalf("ModelPicker.Mode = %d, want ModePhaseList; empty-provider continue must not open provider select", state.ModelPicker.Mode)
+			}
+			if state.Cursor != 0 {
+				t.Fatalf("Cursor = %d, want reset to 0 on confirm step", state.Cursor)
+			}
+			if !reflect.DeepEqual(state.ProfileDraft.PhaseAssignments, tt.wantAssignments) {
+				t.Fatalf("PhaseAssignments = %#v, want %#v", state.ProfileDraft.PhaseAssignments, tt.wantAssignments)
+			}
+			if state.ProfileDraft.OrchestratorModel != tt.wantOrchestrator {
+				t.Fatalf("OrchestratorModel = %+v, want %+v", state.ProfileDraft.OrchestratorModel, tt.wantOrchestrator)
+			}
+		})
+	}
+}
+
+func TestProfileEditContinueClearsRemovedJDAssignment(t *testing.T) {
+	m := NewModel(system.DetectionResult{}, "dev")
+	m.Screen = ScreenProfileCreate
+	m.ProfileCreateStep = 1
+	m.ProfileEditMode = true
+	m.ProfileDraft = model.Profile{
+		Name: "work",
+		PhaseAssignments: map[string]model.ModelAssignment{
+			"sdd-apply":  {ProviderID: "anthropic", ModelID: "claude-haiku-4"},
+			"jd-judge-a": {ProviderID: "openai", ModelID: "gpt-5"},
+		},
+	}
+	m.Cursor = len(screens.ModelPickerRowsForProfile())
+	m.ModelPicker = screens.ModelPickerState{ForProfile: true, AvailableIDs: []string{"anthropic"}}
+	m.Selection.ModelAssignments = map[string]model.ModelAssignment{
+		"sdd-apply": {ProviderID: "anthropic", ModelID: "claude-haiku-4"},
+	}
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	state := updated.(Model)
+
+	if _, exists := state.ProfileDraft.PhaseAssignments["jd-judge-a"]; exists {
+		t.Fatalf("jd-judge-a should be cleared from draft when absent from current assignments; got %v", state.ProfileDraft.PhaseAssignments)
+	}
+	if _, exists := state.ProfileDraft.PhaseAssignments["sdd-apply"]; !exists {
+		t.Fatalf("sdd-apply should remain assigned; got %v", state.ProfileDraft.PhaseAssignments)
+	}
+}
+
+func TestProfileCreateEnterOnSeparatorDoesNotOpenProviderSelect(t *testing.T) {
+	m := NewModel(system.DetectionResult{}, "dev")
+	m.Screen = ScreenProfileCreate
+	m.ProfileCreateStep = 1
+	m.ProfileDraft = model.Profile{Name: "work"}
+	m.Cursor = screens.SeparatorRowIdx()
+	m.ModelPicker = screens.ModelPickerState{
+		ForProfile:   true,
+		AvailableIDs: []string{"anthropic"},
+	}
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	state := updated.(Model)
+
+	if state.ProfileCreateStep != 1 {
+		t.Fatalf("ProfileCreateStep = %d, want 1 after separator enter", state.ProfileCreateStep)
+	}
+	if state.ModelPicker.Mode != screens.ModePhaseList {
+		t.Fatalf("ModelPicker.Mode = %d, want ModePhaseList after separator enter", state.ModelPicker.Mode)
+	}
+}
+
+func TestProfileCreateNavigationSkipsSeparatorRow(t *testing.T) {
+	m := NewModel(system.DetectionResult{}, "dev")
+	m.Screen = ScreenProfileCreate
+	m.ProfileCreateStep = 1
+	m.ModelPicker = screens.ModelPickerState{ForProfile: true, AvailableIDs: []string{"anthropic"}}
+	m.Cursor = screens.SeparatorRowIdx() - 1
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	state := updated.(Model)
+
+	want := screens.SeparatorRowIdx() + 1
+	if state.Cursor != want {
+		t.Fatalf("Cursor after down = %d, want %d (skip separator)", state.Cursor, want)
+	}
+}
+
+func TestProfileCreateBackspaceClearsSelectedJDAssignment(t *testing.T) {
+	m := NewModel(system.DetectionResult{}, "dev")
+	m.Screen = ScreenProfileCreate
+	m.ProfileCreateStep = 1
+	m.ModelPicker = screens.ModelPickerState{ForProfile: true, AvailableIDs: []string{"anthropic"}}
+	m.Cursor = screens.SeparatorRowIdx() + 1
+	m.Selection.ModelAssignments = map[string]model.ModelAssignment{
+		"jd-judge-a": {ProviderID: "openai", ModelID: "gpt-5"},
+		"sdd-apply":  {ProviderID: "anthropic", ModelID: "claude-sonnet-4"},
+	}
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+	state := updated.(Model)
+
+	if _, exists := state.Selection.ModelAssignments["jd-judge-a"]; exists {
+		t.Fatalf("jd-judge-a should be cleared by backspace on its row; assignments = %v", state.Selection.ModelAssignments)
+	}
+	if _, exists := state.Selection.ModelAssignments["sdd-apply"]; !exists {
+		t.Fatalf("sdd-apply should remain assigned; assignments = %v", state.Selection.ModelAssignments)
 	}
 }
 
