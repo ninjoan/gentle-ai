@@ -6,9 +6,9 @@
 
 You configured your SDD models once, and now every task -- cheap or expensive, experimental or battle-tested -- runs through the same orchestrator. Profiles fix that: **create named model configurations and switch between them with Tab inside OpenCode.**
 
-Gentle AI supports **two ways** of working with OpenCode profiles. Profiles cover SDD phase agents; Judgment Day agents (`jd-judge-a`, `jd-judge-b`, `jd-fix-agent`) are workflow-level slots with independent model assignments.
+Gentle AI supports **two ways** of working with OpenCode profiles. Profiles can include both SDD phase agents and optional Judgment Day agents (`jd-judge-a`, `jd-judge-b`, `jd-fix-agent`). Existing profiles stay compatible: missing JD assignments fall back to global/default Judgment Day behavior.
 
-1. **Generated multi-profile mode** -- the classic Gentle AI flow. The base SDD conductor is `gentle-orchestrator`. Each named profile generates its own `sdd-orchestrator-{name}` plus 10 suffixed SDD phase sub-agents in `opencode.json`, and you switch between them with **Tab**.
+1. **Generated multi-profile mode** -- the classic Gentle AI flow. The base SDD conductor is `gentle-orchestrator`. Each named profile generates its own `sdd-orchestrator-{name}` plus 10 suffixed SDD phase sub-agents in `opencode.json`. If the profile assigns JD models, it also generates matching suffixed JD agents. You switch profiles with **Tab**.
 2. **External single-active mode** -- for community tools that keep profile files outside `opencode.json` and activate one runtime profile at a time.
 
 That means you can stay with the built-in multi-profile overlay, or plug Gentle AI into an external profile manager without the two systems fighting each other.
@@ -36,7 +36,7 @@ Gentle AI does not currently write process environment variables into `opencode.
 3. Select **"Create new profile"** (or press `n`).
 4. Enter a profile name in slug format (lowercase, hyphens ok). Example: `cheap`.
 5. Pick the orchestrator model (provider, then model -- reuses the existing model picker).
-6. Assign sub-agent models (use "Set all phases" for a uniform config, or set each phase individually).
+6. On **Assign Models to SDD Phases & JD Agents**, assign sub-agent models. Use "Set all SDD phases" for a uniform SDD config, set individual SDD/JD rows as needed, or leave JD rows on default fallback.
 7. Confirm -- the installer writes the profile to `opencode.json` and runs sync.
 
 Open OpenCode and press **Tab** -- your new orchestrator appears alongside `gentle-orchestrator`, the default OpenCode SDD conductor.
@@ -66,6 +66,8 @@ Use this table when reviewing configs or debugging profile sync:
 | `sdd-orchestrator-{name}` | Generated named profile conductor, such as `sdd-orchestrator-cheap`. | No; use TUI or CLI |
 | `sdd-{phase}` | Default sub-agent for a phase, such as `sdd-apply`. | No |
 | `sdd-{phase}-{name}` | Named profile sub-agent, such as `sdd-apply-cheap`. | No |
+| `jd-judge-a`, `jd-judge-b`, `jd-fix-agent` | Default Judgment Day review/fix agents. | No |
+| `jd-judge-a-{name}`, `jd-judge-b-{name}`, `jd-fix-agent-{name}` | Optional named profile JD agents, generated only when that profile assigns the slot. | No; use TUI or CLI |
 
 ## Quick Start (CLI)
 
@@ -83,15 +85,22 @@ gentle-ai sync \
   --profile premium:anthropic/claude-opus-4-20250514
 ```
 
-Override a specific phase with `--profile-phase name:phase:provider/model`:
+Override a specific SDD phase or JD slot with `--profile-phase name:key:provider/model`:
 
 ```bash
 gentle-ai sync \
   --profile cheap:anthropic/claude-haiku-3.5-20241022 \
-  --profile-phase cheap:sdd-apply:anthropic/claude-sonnet-4-20250514
+  --profile-phase cheap:sdd-apply:anthropic/claude-sonnet-4-20250514 \
+  --profile-phase cheap:jd-judge-a:openai/gpt-5
 ```
 
-This creates a "cheap" profile where everything runs on Haiku except `sdd-apply`, which uses Sonnet.
+This creates a "cheap" profile where the orchestrator uses Haiku, `sdd-apply` uses Sonnet, and `jd-judge-a` uses GPT-5. Any SDD phase or JD slot not listed falls back to its normal global/default model behavior.
+
+Allowed JD profile slots are:
+
+- `jd-judge-a`
+- `jd-judge-b`
+- `jd-fix-agent`
 
 ## External Profile Managers
 
@@ -151,8 +160,8 @@ From the TUI profile list screen:
 
 | Action | Key | Notes |
 |---|---|---|
-| Edit a profile | `Enter` on the profile | Change models, then sync |
-| Delete a profile | `d` on the profile | Removes orchestrator + all sub-agents from JSON |
+| Edit a profile | `Enter` on the profile | Change SDD or JD models, then sync |
+| Delete a profile | `d` on the profile | Removes orchestrator + profile-scoped SDD/JD sub-agents from JSON |
 | Create a new profile | `n` (or select "Create new profile") | Full creation flow |
 
 The `default` profile (`gentle-orchestrator`) can be edited but not deleted -- it always exists when SDD is configured.
@@ -172,7 +181,9 @@ The `default` profile (`gentle-orchestrator`) can be edited but not deleted -- i
 <details>
 <summary><strong>How It Works</strong></summary>
 
-In generated multi-profile mode, each named profile generates 11 agent entries in `opencode.json`: one orchestrator (`sdd-orchestrator-{name}`, mode `primary`) and 10 SDD phase sub-agents (`sdd-{phase}-{name}`, mode `subagent`, hidden). The base/default conductor remains `gentle-orchestrator`. Each named profile orchestrator's permissions are scoped so it can only delegate to its own suffixed sub-agents.
+In generated multi-profile mode, each named profile generates 11 required agent entries in `opencode.json`: one orchestrator (`sdd-orchestrator-{name}`, mode `primary`) and 10 SDD phase sub-agents (`sdd-{phase}-{name}`, mode `subagent`, hidden). Profiles may also generate up to three optional JD sub-agents (`jd-judge-a-{name}`, `jd-judge-b-{name}`, `jd-fix-agent-{name}`) when those JD slots are assigned in the profile. The base/default conductor remains `gentle-orchestrator`.
+
+Each named profile orchestrator's permissions are scoped to its own suffixed SDD sub-agents. For Judgment Day, the orchestrator delegates to a suffixed JD agent when that profile defines one; otherwise it delegates to the existing unsuffixed global JD agent. That is the compatibility rule: profiles created before JD assignments keep working without changes.
 
 Sub-agent prompts are shared across all profiles as files under `~/.config/opencode/prompts/sdd/` (e.g., `sdd-apply.md`). Each agent entry references the shared file via `{file:~/.config/opencode/prompts/sdd/sdd-apply.md}` -- only the `model` field differs between profiles. Orchestrator prompts are inlined per-profile because they contain profile-specific model assignment tables and sub-agent references.
 
