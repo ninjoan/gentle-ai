@@ -816,10 +816,16 @@ func applyOverrides(selection *model.Selection, overrides *model.SyncOverrides) 
 		selection.Profiles = overrides.Profiles
 		// Profiles are an OpenCode multi-mode feature — if profiles are being
 		// created/synced, SDDModeMulti is required so that WriteSharedPromptFiles
-		// runs and the {file:...} prompt references resolve correctly.
-		if selection.SDDMode == "" {
-			selection.SDDMode = model.SDDModeMulti
-		}
+		// runs and the {file:...} prompt references resolve correctly. The mode is
+		// forced rather than defaulted because loadPersistedAssignments restores a
+		// persisted SDDMode before this point (issue #3430).
+		selection.SDDMode = model.SDDModeMulti
+	}
+	// loadPersistedAssignments restored Components from state.json before this
+	// point, so an override that writes SDD-managed data has to re-enable the
+	// component that performs the write (issue #3430).
+	if selection.CarriesSDDWork() {
+		selection.EnsureComponent(model.ComponentSDD)
 	}
 }
 

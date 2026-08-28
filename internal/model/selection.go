@@ -53,6 +53,36 @@ func (s Selection) HasComponent(component ComponentID) bool {
 	return false
 }
 
+// EnsureComponent adds component to the selection when it is not already
+// present. Existing entries keep their relative order, because BuildSyncSelection
+// requires persona to run before the components that inject overlapping
+// fingerprints.
+func (s *Selection) EnsureComponent(component ComponentID) {
+	if s.HasComponent(component) {
+		return
+	}
+	s.Components = append(s.Components, component)
+}
+
+// CarriesSDDWork reports whether the selection asks for writes that only the
+// SDD component performs: named profiles, or per-agent model assignments.
+//
+// Both sync entry points restore Components from state.json (the CLI through
+// RestorePersistedSelection, the TUI through loadPersistedAssignments). A
+// persisted selection that omits ComponentSDD would otherwise silently drop
+// these writes while sync still reported success, so callers use this to
+// re-enable the component that performs the write (issue #3430).
+func (s Selection) CarriesSDDWork() bool {
+	return len(s.Profiles) > 0 ||
+		s.ModelAssignments != nil ||
+		s.ClaudeModelAssignments != nil ||
+		s.ClaudePhaseAssignments != nil ||
+		s.KiroModelAssignments != nil ||
+		s.CodexModelAssignments != nil ||
+		s.CodexCarrilModelAssignments != nil ||
+		s.CodexPhaseModelAssignments != nil
+}
+
 // SyncOverrides holds optional overrides applied to the sync selection.
 // Used when the TUI "Configure Models" flow needs to persist model assignments
 // without re-running the full install pipeline.

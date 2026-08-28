@@ -425,6 +425,13 @@ func RestorePersistedSelection(selection *model.Selection, persisted state.Insta
 	}
 	setSelectionComponent(selection, model.ComponentPermission, flags.permissionsSet, flags.IncludePermissions)
 	setSelectionComponent(selection, model.ComponentTheme, flags.themeSet, flags.IncludeTheme)
+	// The restore above replaces Components with the persisted list. When the
+	// caller explicitly asked for profiles or model assignments, that list must
+	// not disable the component that writes them: `sync --profile ...` used to
+	// report success while syncing only the persisted components (issue #3430).
+	if explicit.CarriesSDDWork() {
+		selection.EnsureComponent(model.ComponentSDD)
+	}
 }
 
 func setSelectionComponent(selection *model.Selection, component model.ComponentID, configured, included bool) {
